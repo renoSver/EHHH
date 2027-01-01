@@ -52,7 +52,9 @@ jobs:
                   View bb = findViewById(R.id.btn_boost_all);
                   android.view.ViewGroup box = (android.view.ViewGroup) bb.getParent();
                   Button kill = button("KILL ALL (bersihkan RAM)", true);
-                  box.addView(kill, box.indexOfChild(bb) + 1);
+                  LinearLayout.LayoutParams km = new LinearLayout.LayoutParams(-1, -2);
+                  km.topMargin = dp(12);
+                  box.addView(kill, box.indexOfChild(bb) + 1, km);
                   kill.setOnClickListener(v -> new AlertDialog.Builder(this)
                           .setTitle("Kill All?")
                           .setMessage("Semua app pihak ketiga ditutup paksa. Notifikasi dan alarm dari app itu bisa tertunda sampai dibuka lagi.")
@@ -63,7 +65,7 @@ jobs:
                                   RootShell.get().run("K=$(settings get secure default_input_method | cut -d/ -f1); "
                                       + "H=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n1 | cut -d/ -f1); "
                                       + "for a in $(pm list packages -3 | cut -d: -f2); do "
-                                      + "case $a in " + getPackageName() + "|$K|$H) ;; *) am force-stop $a ;; esac; done; am kill-all");
+                                      + "case $a in " + getPackageName() + "|$K|$H) ;; *) am force-stop $a ;; esac; done; am kill-all", 60000);
                                   runOnUiThread(() -> toast("Selesai, app latar ditutup"));
                               });
                           }).show());
@@ -73,6 +75,48 @@ jobs:
           python3 patch.py
       - name: Ganti nama app
         run: grep -rl 'AgniCode' p/FPSMonitor/src p/FPSMonitor/res p/FPSMonitor/AndroidManifest.xml | xargs sed -i 's/AgniCode-X/RieLimup/g'
+      - name: Perbaiki bug
+        run: |
+          cat > fix.py <<'EOF'
+          import re
+          d = 'p/FPSMonitor/src/com/fpsroot/monitor/'
+          def edit(name, pat, new):
+              s = open(d + name, encoding='utf-8').read()
+              s, n = re.subn(pat, lambda m: new, s, count=1, flags=re.S)
+              assert n == 1, pat
+              open(d + name, 'w', encoding='utf-8').write(s)
+          o = 'OverlayService.java'
+          edit(o, r'int f = fps\.sample\(sh\);.*?missStreak = 0;\s*\}', """int f = -1;
+                  java.util.regex.Matcher fm = Pattern.compile("Parcel\\(([0-9a-f]{8})")
+                          .matcher(String.valueOf(sh.run("service call SurfaceFlinger 1013")));
+                  long now = System.nanoTime();
+                  if (fm.find()) {
+                      long flip = Long.parseLong(fm.group(1), 16);
+                      if (lastFlip >= 0 && flip >= lastFlip)
+                          f = (int) Math.round((flip - lastFlip) * 1e9 / (now - lastFlipAt));
+                      lastFlip = flip;
+                      lastFlipAt = now;
+                  }""")
+          edit(o, r'private int ramMb = -1;', 'private int ramMb = -1;\n    private long lastFlip = -1, lastFlipAt;')
+          edit(o, r'fps\.detectLayer\(sh, pkg\);', '')
+          edit(o, r'if \(tick % 3 == 1 && !pkg\.isEmpty\(\)\) \{.*?if \(ramMb < 0\)[^\n]*', """android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                  ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
+                  ramMb = (int) (100 - 100 * mi.availMem / mi.totalMem);""")
+          edit(o, r'vFps\.setText\(String\.valueOf\(fc\)\);', 'vFps.setText(fc < 0 ? "-" : String.valueOf(fc));')
+          edit(o, r'vRam\.setText\(String\.valueOf\(rc\)\);', 'vRam.setText(rc + "%");')
+          m = 'MainActivity.java'
+          edit(m, r'cs\.add\(c\);', """java.util.TreeSet<Long> all = new java.util.TreeSet<>();
+                              String extra = String.join(" ", c.freqs) + " " + sh.read(p + "/scaling_boost_frequencies")
+                                      + " " + c.curMin + " " + c.curMax + " " + c.hwMax;
+                              for (String x : splitWs(extra))
+                                  if (x.matches("[0-9]+") && parseL(x) > 0) all.add(parseL(x));
+                              c.freqs = new String[all.size()];
+                              int k = 0;
+                              for (long v : all) c.freqs[k++] = String.valueOf(v);
+                              cs.add(c);""")
+          edit(m, r'r2\.addView\(label\("Max"\)\);\s*c\.spMax', 'box.addView(r2);\n        r2 = hrow();\n        r2.addView(label("Max"));\n        c.spMax')
+          EOF
+          python3 fix.py
       - run: gradle -p p :FPSMonitor:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
