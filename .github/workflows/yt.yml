@@ -1,226 +1,47 @@
-name: Build FPS Monitor
+name: Build AgniCode-X
 on: [push, workflow_dispatch]
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
-      - name: Tulis source
+      - name: Siapkan project
         run: |
-          S=app/src/main
-          J=$S/java/id/mon/fps
-          mkdir -p $J
+          unzip -o AgniCode-X-v1_3-source.zip -d p
+          cd p
+          sed -i 's/ package="[^"]*"//' FPSMonitor/AndroidManifest.xml
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          include ':app'
+          include ':FPSMonitor'
           EOF
-          cat > app/build.gradle <<'EOF'
+          cat > FPSMonitor/build.gradle <<'EOF'
           plugins { id 'com.android.application' version '8.5.2' }
           android {
-            namespace 'id.mon.fps'
+            namespace 'com.fpsroot.monitor'
             compileSdk 34
-            defaultConfig { applicationId 'id.mon.fps'; minSdk 26; targetSdk 28; versionCode 1; versionName '1.0' }
+            defaultConfig { applicationId 'riel.cantik.imut'; minSdk 26; targetSdk 33; versionCode 4; versionName '1.3' }
+            signingConfigs { debug { storeFile file('keystore.jks'); storePassword 'android'; keyAlias 'key'; keyPassword 'android' } }
+            sourceSets { main {
+              manifest.srcFile 'AndroidManifest.xml'
+              java.srcDirs = ['src']
+              res.srcDirs = ['res']
+            } }
             lint { checkReleaseBuilds false; abortOnError false }
           }
           EOF
-          cat > $S/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-            <application android:label="FPS Monitor" android:theme="@android:style/Theme.DeviceDefault">
-              <activity android:name=".Main" android:exported="true">
-                <intent-filter>
-                  <action android:name="android.intent.action.MAIN"/>
-                  <category android:name="android.intent.category.LAUNCHER"/>
-                </intent-filter>
-              </activity>
-              <service android:name=".Overlay"/>
-            </application>
-          </manifest>
-          EOF
-          cat > $J/Sh.java <<'EOF'
-          package id.mon.fps;
-          import java.io.*;
-          class Sh {
-            private static Process p; private static BufferedReader r; private static OutputStream w;
-            static synchronized String run(String c) {
-              try {
-                if (p == null) {
-                  p = new ProcessBuilder("su").redirectErrorStream(true).start();
-                  r = new BufferedReader(new InputStreamReader(p.getInputStream()));
-                  w = p.getOutputStream();
-                }
-                w.write((c + "\necho __END__\n").getBytes()); w.flush();
-                StringBuilder b = new StringBuilder(); String l;
-                while ((l = r.readLine()) != null) {
-                  if (l.equals("__END__")) return b.toString().trim();
-                  b.append(l).append('\n');
-                }
-              } catch (Exception e) {}
-              p = null; return "";
-            }
-          }
-          EOF
-          cat > $J/Overlay.java <<'EOF'
-          package id.mon.fps;
-          import android.app.*; import android.content.*; import android.graphics.*;
-          import android.os.*; import android.view.*;
-          import java.text.SimpleDateFormat; import java.util.*;
-          import java.util.regex.*;
-          public class Overlay extends Service {
-            WindowManager wm; Bar bar; volatile boolean on = true;
-            public IBinder onBind(Intent i) { return null; }
-            public int onStartCommand(Intent i, int f, int id) {
-              if (bar != null) return START_STICKY;
-              NotificationManager nm = getSystemService(NotificationManager.class);
-              nm.createNotificationChannel(new NotificationChannel("m", "Monitor", NotificationManager.IMPORTANCE_LOW));
-              startForeground(1, new Notification.Builder(this, "m").setContentTitle("FPS Monitor aktif")
-                .setSmallIcon(android.R.drawable.ic_menu_view).build());
-              wm = getSystemService(WindowManager.class);
-              bar = new Bar(this);
-              final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-2, -2,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
-              lp.gravity = Gravity.TOP | Gravity.LEFT; lp.x = 60; lp.y = 10;
-              bar.setOnTouchListener(new View.OnTouchListener() {
-                float dx, dy;
-                public boolean onTouch(View v, MotionEvent e) {
-                  if (e.getAction() == MotionEvent.ACTION_DOWN) { dx = lp.x - e.getRawX(); dy = lp.y - e.getRawY(); }
-                  if (e.getAction() == MotionEvent.ACTION_MOVE) {
-                    lp.x = (int) (dx + e.getRawX()); lp.y = (int) (dy + e.getRawY()); wm.updateViewLayout(v, lp);
-                  }
-                  return true;
-                }
-              });
-              wm.addView(bar, lp);
-              new Thread(this::loop).start();
-              return START_STICKY;
-            }
-            long flips() {
-              Matcher m = Pattern.compile("Parcel\\(([0-9a-f]{8})").matcher(Sh.run("service call SurfaceFlinger 1013"));
-              return m.find() ? Long.parseLong(m.group(1), 16) : -1;
-            }
-            void loop() {
-              long lastF = flips(), lastT = System.nanoTime(), total = 0, idle = 0;
-              while (on) {
-                SystemClock.sleep(1000);
-                long f = flips(), t = System.nanoTime();
-                String fps = f < 0 || lastF < 0 ? "-" : "" + Math.round((f - lastF) * 1e9 / (t - lastT));
-                lastF = f; lastT = t;
-                String cpu = "-";
-                String[] s = Sh.run("head -n1 /proc/stat").split("\\s+");
-                if (s.length > 8) {
-                  long sum = 0; for (int k = 1; k <= 8; k++) sum += Long.parseLong(s[k]);
-                  long id = Long.parseLong(s[4]) + Long.parseLong(s[5]);
-                  if (sum > total) cpu = (100 - 100 * (id - idle) / (sum - total)) + "%";
-                  total = sum; idle = id;
-                }
-                String gpu = Sh.run("cat /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage").replace(" ", "");
-                if (!gpu.matches("\\d+%")) gpu = "-";
-                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
-                getSystemService(ActivityManager.class).getMemoryInfo(mi);
-                String ram = (100 - 100 * mi.availMem / mi.totalMem) + "%";
-                Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-                String[] v = { cpu, gpu, ram, b.getIntExtra("level", 0) + "%",
-                  b.getIntExtra("temperature", 0) / 10 + "°C", fps,
-                  new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) };
-                bar.post(() -> { bar.v = v; bar.requestLayout(); bar.invalidate(); });
-              }
-            }
-            public void onDestroy() { on = false; if (bar != null) wm.removeView(bar); }
-
-            static class Bar extends View {
-              String[] v = { "-", "-", "-", "-", "-", "-", "--:--:--" };
-              final String[] tag = { "CPU", "GPU", "RAM", "", "", "FPS", "" };
-              final Paint p = new Paint(1); final float d;
-              Bar(Context c) { super(c); d = c.getResources().getDisplayMetrics().density; p.setTextSize(11); }
-              float width() { float x = 10; for (String s : v) x += 16 + p.measureText(s) + 10; return x; }
-              protected void onMeasure(int a, int b) { setMeasuredDimension((int) ((width() + 28) * d), (int) (24 * d)); }
-              protected void onDraw(Canvas c) {
-                c.scale(d, d);
-                float w = width();
-                p.setStyle(Paint.Style.FILL); p.setColor(0x99303438);
-                c.drawRoundRect(0, 1, w, 23, 11, 11, p);
-                float x = 10;
-                for (int i = 0; i < v.length; i++) {
-                  icon(c, i, x);
-                  p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE); p.setTextSize(11);
-                  c.drawText(v[i], x + 16, 16, p);
-                  x += 16 + p.measureText(v[i]) + 10;
-                }
-                p.setColor(0xFFD32F2F); c.drawRoundRect(w + 4, 1, w + 26, 23, 5, 5, p);
-                p.setColor(Color.WHITE); p.setStrokeWidth(2);
-                float m = w + 15;
-                c.drawLine(m - 7, 12, m + 7, 12, p); c.drawLine(m, 5, m, 19, p);
-                for (int s = -1; s <= 1; s += 2) {
-                  c.drawCircle(m + s * 7, 12, 1.8f, p); c.drawCircle(m, 12 + s * 7, 1.8f, p);
-                }
-              }
-              void icon(Canvas c, int i, float x) {
-                p.setColor(Color.WHITE); p.setStrokeWidth(1.3f); p.setStyle(Paint.Style.STROKE);
-                if (i == 3) { c.drawRect(x + 2, 7, x + 10, 19, p); c.drawRect(x + 4, 5, x + 8, 7, p);
-                  p.setStyle(Paint.Style.FILL); c.drawRect(x + 3, 12, x + 9, 18, p); }
-                else if (i == 4) { c.drawRoundRect(x + 4, 5, x + 8, 16, 2, 2, p);
-                  p.setStyle(Paint.Style.FILL); c.drawCircle(x + 6, 16, 3.5f, p); }
-                else if (i == 6) { c.drawCircle(x + 6, 12, 6, p); c.drawLine(x + 6, 8, x + 6, 12, p);
-                  c.drawLine(x + 6, 12, x + 9, 14, p); }
-                else { p.setStyle(Paint.Style.FILL); c.drawRoundRect(x, 7, x + 13, 17, 2, 2, p);
-                  p.setColor(0xFF303438); p.setTextSize(5.5f); c.drawText(tag[i], x + 1.5f, 14, p); }
-              }
-            }
-          }
-          EOF
-          cat > $J/Main.java <<'EOF'
-          package id.mon.fps;
-          import android.app.*; import android.content.*; import android.net.Uri;
-          import android.os.*; import android.provider.Settings; import android.widget.*;
-          public class Main extends Activity {
-            LinearLayout root;
-            protected void onCreate(Bundle b) {
-              super.onCreate(b);
-              root = new LinearLayout(this); root.setOrientation(1); root.setPadding(40, 40, 40, 40);
-              ScrollView sv = new ScrollView(this); sv.setFitsSystemWindows(true); sv.addView(root); setContentView(sv);
-              button("Mulai overlay", () -> {
-                if (!Settings.canDrawOverlays(this))
-                  startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
-                else startForegroundService(new Intent(this, Overlay.class));
-              });
-              button("Stop overlay", () -> stopService(new Intent(this, Overlay.class)));
-              for (String p : Sh.run("ls -d /sys/devices/system/cpu/cpufreq/policy*").split("\n")) {
-                if (!p.startsWith("/")) continue;
-                String n = "CPU " + p.substring(p.lastIndexOf('y') + 1);
-                pick(n + " governor", p + "/scaling_governor", p + "/scaling_available_governors");
-                pick(n + " max (kHz)", p + "/scaling_max_freq", p + "/scaling_available_frequencies");
-                pick(n + " min (kHz)", p + "/scaling_min_freq", p + "/scaling_available_frequencies");
-              }
-              String g = "/sys/class/kgsl/kgsl-3d0/devfreq/";
-              pick("GPU governor", g + "governor", g + "available_governors");
-              pick("GPU max (Hz)", g + "max_freq", g + "available_frequencies");
-            }
-            void button(String t, Runnable r) {
-              Button x = new Button(this); x.setText(t); x.setOnClickListener(v -> r.run()); root.addView(x);
-            }
-            void pick(String title, String node, String list) {
-              String all = Sh.run("cat " + list + " 2>/dev/null");
-              if (all.isEmpty()) return;
-              Button x = new Button(this); root.addView(x);
-              x.setText(title + ": " + Sh.run("cat " + node));
-              x.setOnClickListener(v -> {
-                String[] o = all.split("\\s+");
-                new AlertDialog.Builder(this).setTitle(title).setItems(o, (d, i) -> {
-                  Sh.run("echo " + o[i] + " > " + node);
-                  x.setText(title + ": " + Sh.run("cat " + node));
-                }).show();
-              });
-            }
-          }
-          EOF
-      - run: gradle :app:assembleDebug
+      - name: Pasang ikon
+        run: |
+          for x in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            n=${x#*:}
+            convert icon.jpg -auto-orient -resize 640x640 -crop 478x478+83+72 +repage -resize ${n}x${n} p/FPSMonitor/res/mipmap-${x%:*}/ic_launcher.png
+          done
+      - run: gradle -p p :FPSMonitor:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: FPS-Monitor
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: AgniCode-X
+          path: p/FPSMonitor/build/outputs/apk/debug/*.apk
