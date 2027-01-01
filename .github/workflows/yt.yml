@@ -11,7 +11,7 @@ jobs:
         with: { gradle-version: "8.7" }
       - name: Siapkan project
         run: |
-          unzip -o AgniCode-X-v1_3-source.zip -d p
+          unzip -o AgniCode-X-v1?3-source.zip -d p
           cd p
           sed -i 's/ package="[^"]*"//' FPSMonitor/AndroidManifest.xml
           cat > settings.gradle <<'EOF'
@@ -40,8 +40,40 @@ jobs:
             n=${x#*:}
             convert icon.jpg -auto-orient -resize 640x640 -crop 478x478+83+72 +repage -resize ${n}x${n} p/FPSMonitor/res/mipmap-${x%:*}/ic_launcher.png
           done
+      - name: Tambah tombol Kill All
+        run: |
+          cat > patch.py <<'EOF'
+          f = 'p/FPSMonitor/src/com/fpsroot/monitor/MainActivity.java'
+          s = open(f, encoding='utf-8').read()
+          mark = 'findViewById(R.id.btn_tcp).setOnClickListener(v -> applyTcp());'
+          assert mark in s
+          add = r"""
+                  View bb = findViewById(R.id.btn_boost_all);
+                  android.view.ViewGroup box = (android.view.ViewGroup) bb.getParent();
+                  Button kill = button("KILL ALL (bersihkan RAM)", true);
+                  box.addView(kill, box.indexOfChild(bb) + 1);
+                  kill.setOnClickListener(v -> new AlertDialog.Builder(this)
+                          .setTitle("Kill All?")
+                          .setMessage("Semua app pihak ketiga ditutup paksa. Notifikasi dan alarm dari app itu bisa tertunda sampai dibuka lagi.")
+                          .setNegativeButton("Batal", null)
+                          .setPositiveButton("Kill", (d, w) -> {
+                              if (!rootOk) { toast("Butuh root!"); return; }
+                              exec.submit(() -> {
+                                  RootShell.get().run("K=$(settings get secure default_input_method | cut -d/ -f1); "
+                                      + "H=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n1 | cut -d/ -f1); "
+                                      + "for a in $(pm list packages -3 | cut -d: -f2); do "
+                                      + "case $a in " + getPackageName() + "|$K|$H) ;; *) am force-stop $a ;; esac; done; am kill-all");
+                                  runOnUiThread(() -> toast("Selesai, app latar ditutup"));
+                              });
+                          }).show());
+          """
+          open(f, 'w', encoding='utf-8').write(s.replace(mark, mark + add, 1))
+          EOF
+          python3 patch.py
+      - name: Ganti nama app
+        run: grep -rl 'AgniCode' p/FPSMonitor/src p/FPSMonitor/res p/FPSMonitor/AndroidManifest.xml | xargs sed -i 's/AgniCode-X/RieLimup/g'
       - run: gradle -p p :FPSMonitor:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: AgniCode-X
+          name: RieLimup
           path: p/FPSMonitor/build/outputs/apk/debug/*.apk
