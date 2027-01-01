@@ -91,7 +91,7 @@ jobs:
         run: |
           cat > p/FPSMonitor/src/com/fpsroot/monitor/Pages.java <<'EOF'
           package com.fpsroot.monitor;
-          import android.app.*; import android.app.usage.*; import android.content.*; import android.content.pm.*;
+          import android.app.*; import android.app.WallpaperColors; import android.app.usage.*; import android.content.*; import android.content.pm.*;
           import android.graphics.Rect; import android.view.*; import android.widget.*; import java.util.*;
           class Pages {
             final Activity a; final String[] names = {"Utama", "RAM", "Jam Pakai", "Kuota / WiFi", "I/O & TCP"};
@@ -112,7 +112,7 @@ jobs:
               ViewGroup content = (ViewGroup) scroll.getParent(); content.removeView(scroll);
               LinearLayout frame = new LinearLayout(a); frame.setOrientation(1);
               frame.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-              LinearLayout nav = new LinearLayout(a); nav.setBackgroundColor(0xFF211F26); nav.setPadding(dp(4), dp(8), dp(4), dp(8));
+              LinearLayout nav = new LinearLayout(a); nav.setBackgroundColor(0xFF000000); nav.setPadding(dp(4), dp(8), dp(4), dp(8));
               String[] labels = {"⌂\nUtama", "▤\nRAM", "◷\nJam", "⇅\nKuota", "⚙\nTweak"};
               for (int i = 0; i < 5; i++) {
                 final int k = i;
@@ -122,7 +122,63 @@ jobs:
               }
               frame.addView(nav); content.addView(frame);
               for (LinearLayout l : page) root.addView(l);
+              home();
+              monet();
               show(0);
+            }
+            LinearLayout box(int color, String small, String big, int size) {
+              LinearLayout c = new LinearLayout(a); c.setOrientation(1); c.setPadding(dp(20), dp(18), dp(20), dp(18));
+              android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+              g.setColor(color); g.setCornerRadius(dp(16)); c.setBackground(g);
+              TextView s = new TextView(a); s.setText(small); s.setTextColor(0xFFCAC4D0); c.addView(s);
+              TextView t = new TextView(a); t.setText(big); t.setTextColor(0xFFFFFFFF); t.setTextSize(size); c.addView(t);
+              return c;
+            }
+            void home() {
+              ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+              ((ActivityManager) a.getSystemService("activity")).getMemoryInfo(mi);
+              Intent b = a.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+              LinearLayout hero = box(0xFF277AF7, "Android " + android.os.Build.VERSION.RELEASE, android.os.Build.MODEL, 30);
+              LinearLayout.LayoutParams h = new LinearLayout.LayoutParams(-1, dp(140)); h.topMargin = dp(12);
+              hero.setTag("hero");
+              page[0].addView(hero, 0, h);
+              LinearLayout row = new LinearLayout(a);
+              LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -2, 1); l.rightMargin = dp(6);
+              LinearLayout.LayoutParams r = new LinearLayout.LayoutParams(0, -2, 1); r.leftMargin = dp(6);
+              row.addView(box(0xFF242424, "RAM terpakai", (100 - 100 * mi.availMem / mi.totalMem) + "%", 28), l);
+              row.addView(box(0xFF242424, "Suhu baterai", b.getIntExtra("temperature", 0) / 10 + "°C", 28), r);
+              LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(-1, -2); w.topMargin = dp(12); w.bottomMargin = dp(12);
+              page[0].addView(row, 1, w);
+            }
+            int accent, card, bg;
+            void monet() {
+              if (android.os.Build.VERSION.SDK_INT < 27) return;
+              WallpaperColors w = WallpaperManager.getInstance(a).getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+              if (w == null) return;
+              float[] h = new float[3];
+              android.graphics.Color.colorToHSV(w.getPrimaryColor().toArgb(), h);
+              boolean grey = h[1] < 0.1f;
+              accent = android.graphics.Color.HSVToColor(new float[]{h[0], grey ? 0 : 0.6f, 0.75f});
+              card = android.graphics.Color.HSVToColor(new float[]{h[0], grey ? 0 : 0.3f, 0.17f});
+              bg = android.graphics.Color.HSVToColor(new float[]{h[0], grey ? 0 : 0.35f, 0.07f});
+              View frame = (View) scroll.getParent();
+              frame.setBackgroundColor(bg); scroll.setBackgroundColor(bg);
+              scroll.getChildAt(0).setBackgroundColor(bg);
+              ((ViewGroup) frame).getChildAt(1).setBackgroundColor(bg);
+              a.getWindow().setStatusBarColor(bg);
+              for (LinearLayout l : page) tint(l);
+            }
+            void tint(View v) {
+              if (accent == 0) return;
+              android.content.res.ColorStateList ac = android.content.res.ColorStateList.valueOf(accent);
+              if (v instanceof Switch) { ((Switch) v).setThumbTintList(ac); ((Switch) v).setTrackTintList(ac); }
+              else if (v instanceof SeekBar) { ((SeekBar) v).setThumbTintList(ac); ((SeekBar) v).setProgressTintList(ac); }
+              else if (v instanceof Button) v.setBackgroundTintList(ac);
+              else if (v instanceof ViewGroup && !(v instanceof AdapterView)) {
+                if (v.getBackground() != null)
+                  v.setBackgroundTintList("hero".equals(v.getTag()) ? ac : android.content.res.ColorStateList.valueOf(card));
+                for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) tint(((ViewGroup) v).getChildAt(i));
+              }
             }
             void move(View v, ViewGroup to) { ((ViewGroup) v.getParent()).removeView(v); to.addView(v); }
             int dp(int v) { return (int) (v * a.getResources().getDisplayMetrics().density); }
@@ -130,8 +186,8 @@ jobs:
               cur = n;
               for (int i = 0; i < 5; i++) {
                 android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-                g.setCornerRadius(dp(20)); g.setColor(i == n ? 0xFF4A4458 : 0);
-                item[i].setBackground(g); item[i].setTextColor(i == n ? 0xFFFFFFFF : 0xFFCAC4D0);
+                g.setCornerRadius(dp(20)); g.setColor(0);
+                item[i].setBackground(g); item[i].setTextColor(i == n ? 0xFFFFFFFF : 0x66FFFFFF);
               }
               for (int i = 0; i < 5; i++) page[i].setVisibility(i == n ? 0 : 8);
               scroll.scrollTo(0, 0);
@@ -208,6 +264,7 @@ jobs:
                   }).start()).show());
                 l.addView(k);
               } else text(l, "Sejak tanggal 1 bulan ini (perkiraan dari data Android)");
+              tint(l);
               if (err != null) text(l, "Gagal: " + err);
               List<Map.Entry<String, Long>> list = new ArrayList<>(m.entrySet());
               list.sort((p, q) -> Long.compare(q.getValue(), p.getValue()));
@@ -248,19 +305,48 @@ jobs:
           open(f, 'w', encoding='utf-8').write(s)
           import re, glob
           s = open(f, encoding='utf-8').read()
-          for name, val in [('bg', '#141218'), ('card', '#211F26'), ('card_stroke', '#211F26')]:
+          for name, val in [('bg', '#000000'), ('card', '#242424'), ('card_stroke', '#242424'), ('accent', '#277AF7')]:
               s = re.sub('(name="%s">)#[0-9A-Fa-f]+' % name, lambda m: m.group(1) + val, s)
           open(f, 'w', encoding='utf-8').write(s)
           for x in glob.glob(d + 'res/drawable/*_bg.xml'):
               n = x.split('/')[-1]
               if n in ('card_bg.xml', 'btn_bg.xml', 'btn_red_bg.xml'):
                   s = open(x).read()
-                  s = re.sub('radius="[0-9]+dp"', 'radius="24dp"', s)
+                  s = re.sub('radius="[0-9]+dp"', 'radius="16dp"', s)
                   if n == 'btn_bg.xml':
-                      s = re.sub('color="[^"]+"', 'color="#36343B"', s)
+                      s = re.sub('color="[^"]+"', 'color="#434343"', s)
                   open(x, 'w').write(s)
           EOF
           python3 pages.py
+      - name: Rapikan tampilan
+        run: |
+          cat > ui.py <<'EOF'
+          import re
+          d = 'p/FPSMonitor/'
+          f = d + 'res/layout/activity_main.xml'
+          s = open(f, encoding='utf-8').read()
+          s, n = re.subn(r'<TextView[^<>]*?android:text="(Bar persis|Ganti governor|Overlay performa)[^<>]*/>', '', s)
+          assert n == 3, n
+          s = s.replace('🎞  Overlay FPS', 'Overlay FPS')
+          s = re.sub(r'<TextView[^<>]*?android:text="RieLimup"[^<>]*/>', lambda m: re.sub(r'textSize="[^"]+"', 'textSize="32sp"', m.group(0)), s)
+          open(f, 'w', encoding='utf-8').write(s)
+          f = d + 'src/com/fpsroot/monitor/MainActivity.java'
+          s = open(f, encoding='utf-8').read()
+          old = 'rootStatus.setText(ok ? "ROOT AKTIF" : "TIDAK ROOT");'
+          assert old in s
+          s = s.replace(old, old + """
+                          android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+                          pill.setCornerRadius(100); pill.setColor(ok ? 0xFF34C759 : 0xFFFF3B30);
+                          rootStatus.post(() -> {
+                              rootStatus.setText(""); rootStatus.setBackground(pill);
+                              float dp = getResources().getDisplayMetrics().density;
+                              rootStatus.getLayoutParams().width = (int) (44 * dp);
+                              rootStatus.getLayoutParams().height = (int) (20 * dp);
+                              rootStatus.requestLayout();
+                          });""", 1)
+          open(f, 'w', encoding='utf-8').write(s)
+          EOF
+          python3 ui.py
       - run: gradle -p p :FPSMonitor:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
