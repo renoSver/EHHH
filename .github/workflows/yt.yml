@@ -86,7 +86,7 @@ jobs:
               assert n == 1, pat
               open(d + name, 'w', encoding='utf-8').write(s)
           o = 'OverlayService.java'
-          edit(o, r'int f = fps\.sample\(sh\);.*?missStreak = 0;\s*\}', """int f = -1;
+          edit(o, r'int f = fps\.sample\(sh\);.*?\} else \{\s*missStreak = 0;\s*\}', r"""int f = -1;
                   java.util.regex.Matcher fm = Pattern.compile("Parcel\\(([0-9a-f]{8})")
                           .matcher(String.valueOf(sh.run("service call SurfaceFlinger 1013")));
                   long now = System.nanoTime();
@@ -117,6 +117,8 @@ jobs:
           edit(m, r'r2\.addView\(label\("Max"\)\);\s*c\.spMax', 'box.addView(r2);\n        r2 = hrow();\n        r2.addView(label("Max"));\n        c.spMax')
           EOF
           python3 fix.py
+      - name: Judul notifikasi
+        run: sed -i 's/setContentTitle("RieLimup")/setContentTitle("AgniCode-X")/; s/"agnicode_x", "RieLimup"/"agnicode_x", "AgniCode-X"/' p/FPSMonitor/src/com/fpsroot/monitor/OverlayService.java
       - run: gradle -p p :FPSMonitor:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
