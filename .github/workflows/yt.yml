@@ -340,13 +340,163 @@ jobs:
                           rootStatus.post(() -> {
                               rootStatus.setText(""); rootStatus.setBackground(pill);
                               float dp = getResources().getDisplayMetrics().density;
-                              rootStatus.getLayoutParams().width = (int) (44 * dp);
-                              rootStatus.getLayoutParams().height = (int) (20 * dp);
+                              rootStatus.getLayoutParams().width = (int) (12 * dp);
+                              rootStatus.getLayoutParams().height = (int) (12 * dp);
                               rootStatus.requestLayout();
                           });""", 1)
           open(f, 'w', encoding='utf-8').write(s)
           EOF
           python3 ui.py
+      - name: Nebula dan panel Pakai
+        run: |
+          cat > rev.py <<'EOF'
+          import re
+          f = 'p/FPSMonitor/src/com/fpsroot/monitor/Pages.java'
+          s = open(f, encoding='utf-8').read()
+          def sub(pat, new):
+              global s
+              s, n = re.subn(pat, lambda m: new, s, count=1, flags=re.S)
+              assert n == 1, pat
+          sub(r'\{"Utama", "RAM", "Jam Pakai", "Kuota / WiFi", "I/O & TCP"\}', '{"Utama", "RAM", "Pakai", "Tweak"}')
+          sub(r'\{"⌂.*?"⚙\\nTweak"\}', '{"⌂\\nUtama", "▤\\nRAM", "◷\\nPakai", "⚙\\nTweak"}')
+          s = s.replace('[5]', '[4]').replace('i < 5', 'i < 4').replace('n < 5', 'n < 4').replace('page[4]);', 'page[3]);').replace('n <= 3', 'n <= 2')
+          sub(r'LinearLayout hero = box\(.*?page\[0\]\.addView\(hero, 0, h\);', 'LinearLayout.LayoutParams h = new LinearLayout.LayoutParams(-1, dp(160)); h.topMargin = dp(12);\n    page[0].addView(new Nebula(a), 0, h);')
+          sub(r'  void load\(int n\) \{.*\Z', """  void load(int n) {
+              LinearLayout l = page[n]; l.removeAllViews(); text(l, "Memuat...");
+              new Thread(() -> {
+                Map<String, Long> m = new HashMap<>(), net = new HashMap<>(); Map<String, Double> bat = new HashMap<>();
+                PackageManager pm = a.getPackageManager(); RootShell sh = RootShell.get(); String err = "";
+                if (n == 1) {
+                  for (String line : String.valueOf(sh.run("ps -A -o RSS,NAME")).split("\\\\n")) {
+                    String[] f = line.trim().split("\\\\s+");
+                    if (f.length == 2 && f[0].matches("\\\\d+")) m.merge(f[1].split(":")[0], Long.parseLong(f[0]), Long::sum);
+                  }
+                } else {
+                  String me = a.getPackageName();
+                  sh.run("appops set " + me + " GET_USAGE_STATS allow; pm grant " + me + " android.permission.READ_PHONE_STATE");
+                  Calendar c = Calendar.getInstance();
+                  c.set(Calendar.DAY_OF_MONTH, 1); c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0);
+                  long start = c.getTimeInMillis(), now = System.currentTimeMillis();
+                  try {
+                    UsageStatsManager u = (UsageStatsManager) a.getSystemService("usagestats");
+                    for (Map.Entry<String, UsageStats> s : u.queryAndAggregateUsageStats(start, now).entrySet())
+                      m.put(s.getKey(), s.getValue().getTotalTimeInForeground() / 60000);
+                  } catch (Exception e) { err += " jam"; }
+                  String sub = null;
+                  try { sub = ((android.telephony.TelephonyManager) a.getSystemService("phone")).getSubscriberId(); } catch (Exception ignored) {}
+                  for (int type = 0; type <= 1; type++) {
+                    try {
+                      NetworkStats s = ((NetworkStatsManager) a.getSystemService("netstats")).querySummary(type, type == 0 ? sub : null, start, now);
+                      NetworkStats.Bucket b = new NetworkStats.Bucket();
+                      while (s.hasNextBucket()) {
+                        s.getNextBucket(b);
+                        String[] p = pm.getPackagesForUid(b.getUid());
+                        if (p != null) net.merge(p[0], b.getRxBytes() + b.getTxBytes(), Long::sum);
+                      }
+                      s.close();
+                    } catch (Exception e) { err += type == 0 ? " seluler" : " wifi"; }
+                  }
+                  java.util.regex.Matcher x = java.util.regex.Pattern.compile("Uid u0a(\\\\d+): ([0-9.]+)")
+                      .matcher(String.valueOf(sh.run("dumpsys batterystats --charged | grep 'Uid u0a'", 30000)));
+                  while (x.find()) {
+                    String[] p = pm.getPackagesForUid(10000 + Integer.parseInt(x.group(1)));
+                    if (p != null) bat.putIfAbsent(p[0], Double.parseDouble(x.group(2)));
+                  }
+                }
+                final String fe = err;
+                a.runOnUiThread(() -> fill(n, m, net, bat, fe));
+              }).start();
+            }
+            GradientDrawable round(int color) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(16)); return g; }
+            void pill(LinearLayout to, String s) {
+              TextView t = new TextView(a); t.setText(s); t.setTextSize(11); t.setTextColor(0xFFFFFFFF);
+              t.setBackground(round(0x33FFFFFF)); t.setPadding(dp(8), dp(3), dp(8), dp(3));
+              LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(-2, -2); q.rightMargin = dp(6); to.addView(t, q);
+            }
+            void fill(int n, Map<String, Long> m, Map<String, Long> net, Map<String, Double> bat, String err) {
+              LinearLayout l = page[n]; l.removeAllViews(); PackageManager pm = a.getPackageManager();
+              if (n == 1) {
+                Button k = new Button(a); k.setText("KILL SEMUA"); k.setBackgroundResource(R.drawable.btn_red_bg); k.setTextColor(0xFFFFFFFF);
+                k.setOnClickListener(v -> new AlertDialog.Builder(a).setTitle("Kill semua app?")
+                  .setMessage("Notifikasi dan alarm app itu bisa tertunda.").setNegativeButton("Batal", null)
+                  .setPositiveButton("Kill", (d, w) -> new Thread(() -> {
+                    RootShell.get().run("K=$(settings get secure default_input_method | cut -d/ -f1); "
+                      + "H=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n1 | cut -d/ -f1); "
+                      + "for p in $(pm list packages -3 | cut -d: -f2); do case $p in " + a.getPackageName()
+                      + "|$K|$H) ;; *) am force-stop $p ;; esac; done; am kill-all", 60000);
+                    a.runOnUiThread(() -> load(1));
+                  }).start()).show());
+                l.addView(k);
+              } else text(l, "Jam & kuota sejak tanggal 1. Baterai sejak terakhir cas penuh.");
+              if (!err.isEmpty()) text(l, "Tidak terbaca:" + err);
+              Set<String> keys = new HashSet<>(m.keySet()); keys.addAll(net.keySet()); keys.addAll(bat.keySet());
+              List<String> list = new ArrayList<>(keys);
+              list.sort((p, q) -> {
+                int r = Long.compare(m.getOrDefault(q, 0L), m.getOrDefault(p, 0L));
+                return r != 0 ? r : Long.compare(net.getOrDefault(q, 0L), net.getOrDefault(p, 0L));
+              });
+              int count = 0;
+              for (String key : list) {
+                long v = m.getOrDefault(key, 0L), b = net.getOrDefault(key, 0L);
+                if (count >= 25 || (v <= 0 && b < 1048576)) continue;
+                try {
+                  ApplicationInfo i = pm.getApplicationInfo(key, 0);
+                  LinearLayout row = new LinearLayout(a); row.setGravity(16); row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                  row.setBackground(round(0xFF242424));
+                  ImageView icon = new ImageView(a); icon.setImageDrawable(pm.getApplicationIcon(i));
+                  row.addView(icon, dp(40), dp(40));
+                  LinearLayout col = new LinearLayout(a); col.setOrientation(1);
+                  text(col, pm.getApplicationLabel(i).toString());
+                  LinearLayout pills = new LinearLayout(a); pills.setPadding(dp(10), 0, 0, 0);
+                  if (n == 1) pill(pills, v / 1024 + " MB");
+                  else {
+                    pill(pills, "⏱ " + v / 60 + "j " + v % 60 + "m");
+                    pill(pills, "⇅ " + b / 1048576 + " MB");
+                    Double mah = bat.get(key);
+                    pill(pills, "🔋 " + (mah == null ? "-" : Math.round(mah) + " mAh"));
+                  }
+                  col.addView(pills); row.addView(col);
+                  LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(-1, -2); q.topMargin = dp(8);
+                  l.addView(row, q); count++;
+                } catch (PackageManager.NameNotFoundException ignored) {}
+              }
+              tint(l);
+            }
+          }
+          class Nebula extends View {
+            final Paint p = new Paint(1); final Path clip = new Path();
+            final int[] colors = {0xFFB24BF3, 0xFF5B2BE0, 0xFFE056C8, 0xFF3D5AFE};
+            final RadialGradient[] glow = new RadialGradient[4];
+            Nebula(Context c) { super(c); }
+            protected void onSizeChanged(int w, int h, int ow, int oh) {
+              for (int i = 0; i < 4; i++)
+                glow[i] = new RadialGradient(0, 0, w * 0.45f, colors[i] & 0xCCFFFFFF, colors[i] & 0x00FFFFFF, Shader.TileMode.CLAMP);
+              float r = 16 * getResources().getDisplayMetrics().density;
+              clip.reset(); clip.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
+            }
+            protected void onDraw(Canvas c) {
+              int w = getWidth(), h = getHeight(); double t = android.os.SystemClock.uptimeMillis() / 2500.0;
+              c.clipPath(clip); c.drawColor(0xFF12062B);
+              for (int i = 0; i < 4; i++) {
+                c.save();
+                c.translate((float) (w * (0.5 + 0.38 * Math.sin(t * (0.6 + i * 0.17) + i * 1.9))),
+                            (float) (h * (0.5 + 0.45 * Math.cos(t * (0.5 + i * 0.13) + i * 2.4))));
+                p.setShader(glow[i]); c.drawCircle(0, 0, w * 0.45f, p); c.restore();
+              }
+              p.setShader(null);
+              for (int i = 0; i < 45; i++) {
+                p.setColor(((int) (110 + 100 * Math.sin(t * 3 + i)) << 24) | 0xFFFFFF);
+                c.drawCircle((i * 137) % w, (i * 89 + i * i * 7) % h, 1 + i % 3, p);
+              }
+              postInvalidateDelayed(50);
+            }
+          }
+          """)
+          s = s.replace('import android.app.*;', 'import android.app.*; import android.graphics.*; import android.graphics.drawable.GradientDrawable;', 1)
+          s = s.replace('import android.graphics.Rect; ', '')
+          open(f, 'w', encoding='utf-8').write(s)
+          EOF
+          python3 rev.py
       - run: gradle -p p :FPSMonitor:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
