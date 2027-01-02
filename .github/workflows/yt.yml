@@ -701,7 +701,7 @@ jobs:
                     TextView x = new TextView(a); x.setText("✕"); x.setTextSize(18); x.setGravity(17); x.setTextColor(0xFFFF6B61);
                     x.setBackground(round(0x22FFFFFF));
                     CharSequence name = pm.getApplicationLabel(i); boolean system = (i.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
-                    x.setOnClickListener(v -> kill(key, name, system));
+                    x.setOnClickListener(btn -> kill(key, name, system));
                     row.addView(x, dp(36), dp(36));
                   }""")
           rep('num(m.getOrDefault("D", "")) / 1000 + " mAh', '(num(m.getOrDefault("D", "")) > 100000 ? num(m.getOrDefault("D", "")) / 1000 : num(m.getOrDefault("D", ""))) + " mAh')
