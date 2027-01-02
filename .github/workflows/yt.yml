@@ -497,6 +497,163 @@ jobs:
           open(f, 'w', encoding='utf-8').write(s)
           EOF
           python3 rev.py
+      - name: Home ala kernel manager
+        run: |
+          cat > km.py <<'EOF'
+          import re
+          f = 'p/FPSMonitor/src/com/fpsroot/monitor/Pages.java'
+          s = open(f, encoding='utf-8').read()
+          def rep(a, b):
+              global s
+              assert a in s, a
+              s = s.replace(a, b, 1)
+          rep('if (n >= 1 && n <= 2) load(n);', 'for (int i = 1; i <= 2; i++) if (i != n) page[i].removeAllViews();\n    if (n == 1 || n == 2) load(n);\n    if (n == 3) tweaks();')
+          rep('LinearLayout l = page[n]; l.removeAllViews(); PackageManager pm', 'if (cur != n) return;\n    LinearLayout l = page[n]; l.removeAllViews(); PackageManager pm')
+          rep('icon.setImageDrawable(pm.getApplicationIcon(i));', 'Bitmap bm = Bitmap.createBitmap(dp(40), dp(40), Bitmap.Config.ARGB_8888);\n        android.graphics.drawable.Drawable dr = pm.getApplicationIcon(i); dr.setBounds(0, 0, dp(40), dp(40)); dr.draw(new Canvas(bm));\n        icon.setImageBitmap(bm);')
+          rep('postInvalidateDelayed(50);', 'if (hasWindowFocus()) postInvalidateDelayed(100);')
+          rep('  Nebula(Context c) { super(c); }', '  Nebula(Context c) { super(c); }\n  public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) invalidate(); }')
+          new = r"""  TextView[] info = new TextView[5]; long lastTotal, lastIdle; boolean busy;
+            LinearLayout group(ViewGroup to, String title) {
+              TextView t = new TextView(a); t.setText(title); t.setTextColor(0xFF8A8F98); t.setTextSize(13);
+              t.setPadding(dp(16), dp(14), 0, dp(6)); to.addView(t);
+              LinearLayout c = new LinearLayout(a); c.setOrientation(1); c.setBackground(round(0xFF242424));
+              c.setPadding(dp(16), dp(8), dp(16), dp(8)); to.addView(c, -1, -2); return c;
+            }
+            void home() {
+              View keep = a.findViewById(R.id.seek_size);
+              while (keep.getParent() != page[0]) keep = (View) keep.getParent();
+              page[0].removeAllViews();
+              page[0].addView(new Nebula(a), -1, dp(96));
+              String[] t = {"CPU", "GPU", "Memori", "Baterai", "Sistem"};
+              for (int i = 0; i < 5; i++) {
+                info[i] = new TextView(a); info[i].setTextColor(0xFFFFFFFF); info[i].setLineSpacing(0, 1.25f);
+                group(page[0], t[i]).addView(info[i]);
+              }
+              page[0].addView(keep);
+              tick();
+            }
+            void tick() {
+              scroll.postDelayed(this::tick, 2000);
+              if (cur != 0 || busy || !scroll.hasWindowFocus() && info[0].length() > 0) return;
+              busy = true;
+              new Thread(() -> {
+                String out = String.valueOf(RootShell.get().run("G=/sys/class/kgsl/kgsl-3d0; B=/sys/class/power_supply/battery; "
+                  + "echo F:$(cat /sys/devices/system/cpu/cpu[0-7]/cpufreq/scaling_cur_freq); echo S:$(head -n1 /proc/stat); "
+                  + "echo V:$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor); echo X:$(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq); "
+                  + "echo G:$(cat $G/gpu_busy_percentage); echo C:$(cat $G/gpuclk); echo M:$(cat $G/devfreq/max_freq); "
+                  + "grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo; "
+                  + "echo I:$(cat $B/current_now); echo D:$(cat $B/charge_full_design); echo H:$(cat $B/capacity); echo T:$(cat $B/temp); "
+                  + "echo L:$(cat /proc/loadavg); echo K:$(cat /proc/version)"));
+                Map<String, String> m = new HashMap<>();
+                for (String line : out.split("\\n")) {
+                  int i = line.indexOf(':'); if (i > 0) m.put(line.substring(0, i), line.substring(i + 1).trim());
+                }
+                a.runOnUiThread(() -> { busy = false; draw(m); });
+              }).start();
+            }
+            long num(String s) { try { return Long.parseLong(s.trim().split("\\s+")[0]); } catch (Exception e) { return 0; } }
+            String mhz(String list, int div) {
+              StringBuilder b = new StringBuilder(); int i = 0;
+              for (String v : list.split("\\s+")) if (num(v) > 0) b.append(num(v) / div).append(" MHz").append(++i % 4 == 0 ? "\n" : "   ");
+              return b.toString().trim();
+            }
+            void draw(Map<String, String> m) {
+              String[] st = m.getOrDefault("S", "").split("\\s+");
+              long total = 0, idle = 0, load = 0;
+              if (st.length > 8) {
+                for (int i = 1; i <= 8; i++) total += num(st[i]);
+                idle = num(st[4]) + num(st[5]);
+                if (total > lastTotal) load = 100 - 100 * (idle - lastIdle) / (total - lastTotal);
+                lastTotal = total; lastIdle = idle;
+              }
+              info[0].setText(mhz(m.getOrDefault("F", ""), 1000) + "\nBeban: " + load + "%\nMax cluster: "
+                + mhz(m.getOrDefault("X", ""), 1000) + "\nGovernor: " + m.getOrDefault("V", "-"));
+              info[1].setText("Pakai: " + m.getOrDefault("G", "-") + "\nSekarang: " + mhz(m.getOrDefault("C", ""), 1000000)
+                + "\nMax: " + mhz(m.getOrDefault("M", ""), 1000000));
+              long t = num(m.getOrDefault("MemTotal", "")) / 1024, free = num(m.getOrDefault("MemAvailable", "")) / 1024;
+              long zt = num(m.getOrDefault("SwapTotal", "")) / 1024, zf = num(m.getOrDefault("SwapFree", "")) / 1024;
+              info[2].setText("RAM: " + (t - free) + " / " + t + " MiB\nzRAM: " + (zt - zf) + " / " + zt + " MiB");
+              info[3].setText("Kapasitas: " + num(m.getOrDefault("D", "")) / 1000 + " mAh\nLevel: " + m.getOrDefault("H", "-")
+                + "%\nArus: " + Math.abs(num(m.getOrDefault("I", ""))) / 1000 + " mA\nSuhu: " + num(m.getOrDefault("T", "")) / 10 + "°C");
+              long up = android.os.SystemClock.elapsedRealtime() / 60000;
+              long sleep = up - android.os.SystemClock.uptimeMillis() / 60000;
+              info[4].setText("Loadavg: " + m.getOrDefault("L", "-") + "\nUptime: " + up / 60 + "j " + up % 60 + "m\nDeep sleep: "
+                + sleep / 60 + "j " + sleep % 60 + "m\nKernel: " + m.getOrDefault("K", "-"));
+            }
+            void tweaks() {
+              LinearLayout l = page[3]; l.removeAllViews(); text(l, "Memuat...");
+              new Thread(() -> {
+                RootShell sh = RootShell.get(); List<String[]> all = new ArrayList<>();
+                for (String p : String.valueOf(sh.run("ls -d /sys/devices/system/cpu/cpufreq/policy*")).split("\\n")) {
+                  if (!p.startsWith("/")) continue;
+                  String g = "CPU cluster " + p.substring(p.lastIndexOf('y') + 1);
+                  String fl = "cat " + p + "/scaling_available_frequencies " + p + "/scaling_boost_frequencies";
+                  all.add(new String[]{g, "Frekuensi max (kHz)", p + "/scaling_max_freq", fl});
+                  all.add(new String[]{g, "Frekuensi min (kHz)", p + "/scaling_min_freq", fl});
+                  all.add(new String[]{g, "Governor", p + "/scaling_governor", "cat " + p + "/scaling_available_governors"});
+                }
+                String d = "/sys/class/kgsl/kgsl-3d0/devfreq/";
+                all.add(new String[]{"GPU", "Frekuensi max (Hz)", d + "max_freq", "cat " + d + "available_frequencies"});
+                all.add(new String[]{"GPU", "Governor", d + "governor", "cat " + d + "available_governors"});
+                for (String b : new String[]{"mmcblk0", "mmcblk1", "sda"})
+                  all.add(new String[]{"I/O " + b, "Scheduler", "/sys/block/" + b + "/queue/scheduler", "cat /sys/block/" + b + "/queue/scheduler"});
+                for (String k : new String[]{"swappiness", "vfs_cache_pressure", "dirty_ratio", "dirty_background_ratio"})
+                  all.add(new String[]{"Memori", k, "/proc/sys/vm/" + k, ""});
+                all.add(new String[]{"Scheduler", "sched_rr_timeslice_ms", "/proc/sys/kernel/sched_rr_timeslice_ms", ""});
+                all.add(new String[]{"Scheduler", "sched_autogroup_enabled", "/proc/sys/kernel/sched_autogroup_enabled", "echo 0 1"});
+                all.add(new String[]{"Lain-lain", "TCP congestion", "/proc/sys/net/ipv4/tcp_congestion_control", "cat /proc/sys/net/ipv4/tcp_available_congestion_control"});
+                all.add(new String[]{"Lain-lain", "Fsync", "/sys/module/sync/parameters/fsync_enabled", "echo Y N"});
+                all.add(new String[]{"Lain-lain", "Force fast charge", "/sys/kernel/fast_charge/force_fast_charge", "echo 0 1"});
+                List<String[]> found = new ArrayList<>();
+                for (String[] x : all) {
+                  String v = value(x[2]);
+                  if (!v.isEmpty()) found.add(new String[]{x[0], x[1], x[2], x[3], v});
+                }
+                a.runOnUiThread(() -> {
+                  l.removeAllViews(); LinearLayout box = null; String last = "";
+                  for (String[] x : found) {
+                    if (!x[0].equals(last)) { box = group(l, x[0]); last = x[0]; }
+                    TextView row = new TextView(a); row.setTextColor(0xFFFFFFFF); row.setTextSize(15);
+                    row.setPadding(0, dp(10), 0, dp(10)); row.setText(x[1] + "\n" + x[4]);
+                    row.setOnClickListener(v -> edit(x)); box.addView(row, -1, -2);
+                  }
+                  tint(l);
+                });
+              }).start();
+            }
+            String value(String node) {
+              String v = String.valueOf(RootShell.get().run("cat " + node + " 2>/dev/null")).trim();
+              if (v.equals("null")) return "";
+              return v.contains("[") ? v.substring(v.indexOf('[') + 1, v.indexOf(']')) : v;
+            }
+            void set(String node, String v) {
+              new Thread(() -> {
+                RootShell.get().write(node, v);
+                a.runOnUiThread(this::tweaks);
+              }).start();
+            }
+            void edit(String[] x) {
+              AlertDialog.Builder d = new AlertDialog.Builder(a).setTitle(x[1]);
+              if (x[3].isEmpty()) {
+                EditText in = new EditText(a); in.setInputType(2); in.setText(x[4]);
+                d.setView(in).setPositiveButton("Terapkan", (q, w) -> {
+                  String v = in.getText().toString(); if (v.matches("[0-9]+")) set(x[2], v);
+                }).show();
+                return;
+              }
+              new Thread(() -> {
+                String out = String.valueOf(RootShell.get().run(x[3] + " 2>/dev/null")).replace("[", "").replace("]", "");
+                List<String> o = new ArrayList<>();
+                for (String v : out.trim().split("\\s+")) if (v.matches("[A-Za-z0-9_-]+") && !o.contains(v)) o.add(v);
+                a.runOnUiThread(() -> d.setItems(o.toArray(new String[0]), (q, i) -> set(x[2], o.get(i))).show());
+              }).start();
+            }
+          """
+          s, n = re.subn(r'  void home\(\) \{.*?(?=  int accent, card, bg;)', lambda m: new, s, count=1, flags=re.S)
+          assert n == 1
+          open(f, 'w', encoding='utf-8').write(s)
+          EOF
+          python3 km.py
       - run: gradle -p p :FPSMonitor:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
