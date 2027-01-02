@@ -340,8 +340,8 @@ jobs:
                           rootStatus.post(() -> {
                               rootStatus.setText(""); rootStatus.setBackground(pill);
                               float dp = getResources().getDisplayMetrics().density;
-                              rootStatus.getLayoutParams().width = (int) (12 * dp);
-                              rootStatus.getLayoutParams().height = (int) (12 * dp);
+                              rootStatus.getLayoutParams().width = (int) (7 * dp);
+                              rootStatus.getLayoutParams().height = (int) (7 * dp);
                               rootStatus.requestLayout();
                           });""", 1)
           open(f, 'w', encoding='utf-8').write(s)
@@ -708,6 +708,45 @@ jobs:
           open(f, 'w', encoding='utf-8').write(s)
           EOF
           python3 x.py
+      - name: Pil teks dan arus
+        run: |
+          cat > pil.py <<'EOF'
+          import re
+          f = 'p/FPSMonitor/src/com/fpsroot/monitor/Pages.java'
+          s = open(f, encoding='utf-8').read()
+          def rep(a, b):
+              global s
+              assert a in s, a
+              s = s.replace(a, b, 1)
+          rep('TextView[] info = new TextView[5];', 'LinearLayout[] info = new LinearLayout[5];')
+          rep('info[i] = new TextView(a); info[i].setTextColor(0xFFFFFFFF); info[i].setLineSpacing(0, 1.25f);', '')
+          rep('group(page[0], t[i]).addView(info[i]);', 'info[i] = group(page[0], t[i]);')
+          rep('info[0].length() > 0', 'info[0].getChildCount() > 0')
+          s, n = re.subn(r'info\[(\d)\]\.setText\(', r'lines(info[\1], ', s)
+          assert n == 5, n
+          rep('Math.abs(num(m.getOrDefault("I", ""))) / 1000', 'flow(num(m.getOrDefault("I", "")))')
+          rep('  void draw(Map<String, String> m) {', """  String flow(long micro) {
+              Intent b = a.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+              boolean charging = b.getIntExtra("status", 0) == 2;
+              return (charging ? "⚡ " : "-") + Math.abs(micro) / 1000;
+            }
+            void lines(LinearLayout card, String all) {
+              card.removeAllViews();
+              for (String line : all.split("\\n")) {
+                LinearLayout row = new LinearLayout(a); row.setPadding(0, dp(3), 0, dp(3));
+                for (String part : line.split("   ")) {
+                  pill(row, part);
+                  TextView t = (TextView) row.getChildAt(row.getChildCount() - 1);
+                  t.setTextSize(12); t.setPadding(dp(8), dp(4), dp(8), dp(4));
+                  ((LinearLayout.LayoutParams) t.getLayoutParams()).rightMargin = dp(4);
+                }
+                card.addView(row);
+              }
+            }
+            void draw(Map<String, String> m) {""")
+          open(f, 'w', encoding='utf-8').write(s)
+          EOF
+          python3 pil.py
       - run: gradle -p p :FPSMonitor:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
