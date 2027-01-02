@@ -654,6 +654,60 @@ jobs:
           open(f, 'w', encoding='utf-8').write(s)
           EOF
           python3 km.py
+      - name: Rapikan overlay dan tombol X
+        run: |
+          cat > x.py <<'EOF'
+          f = 'p/FPSMonitor/src/com/fpsroot/monitor/Pages.java'
+          s = open(f, encoding='utf-8').read()
+          def rep(a, b):
+              global s
+              assert a in s, a
+              s = s.replace(a, b, 1)
+          rep('page[0].addView(keep);', """TextView label = new TextView(a); label.setText("Overlay FPS"); label.setTextColor(0xFF8A8F98); label.setTextSize(13);
+              label.setPadding(dp(16), dp(14), 0, dp(6)); page[0].addView(label);
+              keep.setBackground(round(0xFF242424)); keep.setPadding(dp(16), dp(8), dp(16), dp(16));
+              miuix(keep);
+              LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(-1, -2); kp.bottomMargin = dp(16);
+              page[0].addView(keep, kp);""")
+          rep('  void tick() {', """  android.content.res.ColorStateList checked(int on, int off) {
+              return new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{on, off});
+            }
+            void miuix(View v) {
+              if (v instanceof Switch) {
+                Switch w = (Switch) v;
+                GradientDrawable dot = round(0xFFFFFFFF); dot.setSize(dp(20), dp(20)); dot.setStroke(dp(4), 0);
+                dot.setSize(dp(28), dp(28));
+                GradientDrawable track = round(0xFFFFFFFF); track.setSize(dp(52), dp(28));
+                w.setThumbTintList(null); w.setThumbDrawable(dot); w.setTrackDrawable(track);
+                w.setTrackTintList(checked(0xFF277AF7, 0xFF505050));
+              } else if (v instanceof TextView && "Overlay FPS".contentEquals(((TextView) v).getText())) v.setVisibility(8);
+              else if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) miuix(((ViewGroup) v).getChildAt(i));
+            }
+            void kill(String pkg, CharSequence name, boolean system) {
+              new AlertDialog.Builder(a).setTitle("Kill " + name + "?")
+                .setMessage(system ? "Ini app SISTEM. Layar bisa berkedip, sinyal atau fitur lain bisa mati sementara. Kalau HP macet, restart."
+                  : "Notifikasi app ini bisa tertunda sampai dibuka lagi.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Kill", (d, w) -> new Thread(() -> {
+                  RootShell.get().run("am force-stop " + pkg + "; kill $(pidof " + pkg + ") 2>/dev/null");
+                  a.runOnUiThread(() -> load(1));
+                }).start()).show();
+            }
+            void tick() {""")
+          rep('((Switch) v).setThumbTintList(ac); ((Switch) v).setTrackTintList(ac);', '((Switch) v).setTrackTintList(checked(accent, 0xFF505050));')
+          rep('count >= 25', 'count >= (n == 1 ? 40 : 25)')
+          rep('col.addView(pills); row.addView(col);', """col.addView(pills); row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+                  if (n == 1 && !key.equals("android") && !key.equals(a.getPackageName())) {
+                    TextView x = new TextView(a); x.setText("✕"); x.setTextSize(18); x.setGravity(17); x.setTextColor(0xFFFF6B61);
+                    x.setBackground(round(0x22FFFFFF));
+                    CharSequence name = pm.getApplicationLabel(i); boolean system = (i.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+                    x.setOnClickListener(v -> kill(key, name, system));
+                    row.addView(x, dp(36), dp(36));
+                  }""")
+          rep('num(m.getOrDefault("D", "")) / 1000 + " mAh', '(num(m.getOrDefault("D", "")) > 100000 ? num(m.getOrDefault("D", "")) / 1000 : num(m.getOrDefault("D", ""))) + " mAh')
+          open(f, 'w', encoding='utf-8').write(s)
+          EOF
+          python3 x.py
       - run: gradle -p p :FPSMonitor:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
